@@ -105,6 +105,17 @@ cd ~/code/jesse-mcp-test && docker compose down
 Удалить вместе с данными — просто снести папку (тома bind-mount, снаружи
 ничего не остаётся).
 
+## Развернуть с нуля из репозитория
+
+```bash
+cp .env.example .env && chmod 600 .env
+cp server/jesseq.env.example server/jesseq.env && chmod 600 server/jesseq.env
+```
+
+Заполнить пароли (сгенерировать: `python3 -c "import secrets;print(secrets.token_urlsafe(18))"`),
+поднять стек, затем загрузить историю через `candles_ensure` и проверить её
+через `candles_check`. Свечи в репозитории не хранятся — качаются с биржи.
+
 ## Результаты
 
 Прогон обеих стратегий: BTC-USDT 4h, 2023-01-01 → 2026-08-01,

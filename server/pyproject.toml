@@ -1,0 +1,20 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jesseq"
+version = "0.1.0"
+description = "Тонкий MCP-слой между LLM-агентом и Jesse"
+requires-python = ">=3.11"
+dependencies = ["fastmcp>=2.0", "mcp>=1.0", "requests>=2.28", "psycopg[binary]>=3.1"]
+
+[project.scripts]
+jesseq = "jesseq.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["jesseq"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: требует запущенного Jesse"]

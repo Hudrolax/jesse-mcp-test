@@ -1,0 +1,50 @@
+services:
+  jesse:
+    image: salehmir/jesse:latest
+    container_name: jesse-test
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    tty: true
+    env_file:
+      - .env
+    ports:
+      - "9000:9000"   # dashboard + REST API
+      - "9001:9001"   # LSP
+      - "9002:9002"   # встроенный MCP-сервер самого Jesse
+    volumes:
+      - ./project:/home
+      - ./.env:/home/.env
+    working_dir: /home
+    command: jesse run
+    restart: unless-stopped
+    # Оптимизация и Monte Carlo идут через Ray, а он держит object store в
+    # /dev/shm. Дефолтных 64 МБ ему мало — предупреждает и уходит в /tmp,
+    # теряя в скорости.
+    shm_size: 2gb
+
+  postgres:
+    image: postgres:14-alpine
+    container_name: jesse-test-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USERNAME}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_NAME}
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USERNAME} -d ${POSTGRES_NAME}"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:6-alpine
+    container_name: jesse-test-redis
+    restart: unless-stopped
+    command: redis-server --save "" --appendonly no

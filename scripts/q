@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Обёртка: вызов инструмента jesseq (наш сервер на :8200)
+exec "$(dirname "$0")/../server/.venv/bin/python" "$(dirname "$0")/mcpcall.py" --url "${JESSEQ_URL:-http://localhost:8200/mcp}" "$@"

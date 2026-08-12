@@ -1,0 +1,111 @@
+diff --git a/jesse_mcp/core/integrations.py b/jesse_mcp/core/integrations.py
+index b694e7d..f0f32c9 100644
+--- a/jesse_mcp/core/integrations.py
++++ b/jesse_mcp/core/integrations.py
+@@ -16,7 +16,9 @@ import traceback
+ logger = logging.getLogger("jesse-mcp.integration")
+ 
+ # Jesse paths - try multiple locations
+-JESSE_PATHS = [
++# PATCH(local): первым делом смотрим JESSE_PROJECT_PATH, иначе остаются
++# захардкоженные пути автора репозитория, которых нет на этой машине.
++JESSE_PATHS = [p for p in (os.environ.get("JESSE_PROJECT_PATH"),) if p] + [
+     "/home/bk/source/jesse-bot",
+     "/srv/containers/jesse",
+     "/mnt/nfs/server1/containers/jesse",
+diff --git a/jesse_mcp/core/rest/backtest/helpers.py b/jesse_mcp/core/rest/backtest/helpers.py
+index 6b2c9af..1fba9c1 100644
+--- a/jesse_mcp/core/rest/backtest/helpers.py
++++ b/jesse_mcp/core/rest/backtest/helpers.py
+@@ -135,6 +135,7 @@ def build_backtest_payload(
+     data_routes: Optional[List[Dict[str, str]]] = None,
+     include_logs: bool = False,
+     include_trades: bool = False,
++    include_equity_curve: bool = False,
+     fast_mode: bool = True,
+     benchmark: bool = False,
+     candles_pipeline_class: Optional[str] = None,
+@@ -249,9 +250,14 @@ def build_backtest_payload(
+         "debug_mode": include_logs,
+         "export_csv": False,
+         "export_json": include_trades,
+-        "export_chart": False,
++        # PATCH(local): без export_chart Jesse не сохраняет equity curve, и все
++        # риск-инструменты (monte_carlo/risk_report/var_calculation) падают на
++        # "Equity curve must have at least 2 data points".
++        "export_chart": include_equity_curve,
+         "export_tradingview": False,
+-        "fast_mode": True,
++        # PATCH(local): было жёстко True — параметр fast_mode из сигнатуры
++        # игнорировался и до Jesse не доезжал.
++        "fast_mode": fast_mode,
+         "benchmark": benchmark,
+         "candles_pipeline_class": candles_pipeline_class,
+         "candles_pipeline_kwargs": candles_pipeline_kwargs,
+diff --git a/jesse_mcp/core/rest/backtest/wrappers.py b/jesse_mcp/core/rest/backtest/wrappers.py
+index f7e663b..c65be78 100644
+--- a/jesse_mcp/core/rest/backtest/wrappers.py
++++ b/jesse_mcp/core/rest/backtest/wrappers.py
+@@ -79,6 +79,7 @@ def backtest(
+             data_routes=data_routes,
+             include_logs=include_logs,
+             include_trades=include_trades,
++            include_equity_curve=include_equity_curve,  # PATCH(local)
+             fast_mode=fast_mode,
+             benchmark=benchmark,
+             candles_pipeline_class=candles_pipeline_class,
+diff --git a/jesse_mcp/optimizer.py b/jesse_mcp/optimizer.py
+index f8032b4..c8b941c 100644
+--- a/jesse_mcp/optimizer.py
++++ b/jesse_mcp/optimizer.py
+@@ -44,6 +44,39 @@ except ImportError:
+ logger = logging.getLogger("jesse-mcp.phase3")
+ 
+ 
++def _normalize_trade_keys(backtest_result: Dict[str, Any]) -> Dict[str, Any]:
++    """
++    PATCH(local): привести сделки Jesse к схеме, которую ждёт анализатор.
++
++    Jesse 3.x отдаёт PNL / opened_at / closed_at (мс), анализатор читает
++    pnl / entry_date / exit_date ("%Y-%m-%d %H:%M:%S").
++    """
++    trades = backtest_result.get("trades")
++    if not isinstance(trades, list) or not trades:
++        return backtest_result
++
++    def _ts(value: Any) -> str:
++        try:
++            return datetime.fromtimestamp(float(value) / 1000).strftime("%Y-%m-%d %H:%M:%S")
++        except (TypeError, ValueError, OSError):
++            return ""
++
++    fixed = []
++    for t in trades:
++        if not isinstance(t, dict):
++            continue
++        t = dict(t)
++        if "pnl" not in t:
++            t["pnl"] = t.get("PNL", t.get("pnl_percentage", 0)) or 0
++        if "entry_date" not in t and "opened_at" in t:
++            t["entry_date"] = _ts(t["opened_at"])
++        if "exit_date" not in t and "closed_at" in t:
++            t["exit_date"] = _ts(t["closed_at"])
++        fixed.append(t)
++
++    return {**backtest_result, "trades": fixed}
++
++
+ class Phase3Optimizer:
+     """Phase 3 optimization tools implementation"""
+ 
+@@ -734,6 +767,10 @@ class Phase3Optimizer:
+         logger.info(f"Analyzing results with depth: {analysis_type}")
+         start_time = time.time()
+ 
++        # PATCH(local): Jesse отдаёт сделки с ключами PNL/opened_at/closed_at,
++        # а анализатор ждёт pnl/entry_date/exit_date -> KeyError: 'pnl'.
++        backtest_result = _normalize_trade_keys(backtest_result)
++
+         analysis = {
+             "analysis_type": analysis_type,
+             "analysis_timestamp": datetime.now().isoformat(),
